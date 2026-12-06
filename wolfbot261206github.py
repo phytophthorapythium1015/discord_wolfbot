@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 load_dotenv()
 import discord
 from discord import app_commands
-from aiohttp import web
 
 # 1. 設定機器人權限 (Intents)
 intents = discord.Intents.default()
@@ -50,12 +49,6 @@ class GameSession:
         )  # 建立控制討論暫停/喚醒的紅綠燈開關
 
     async def check_and_start(self, interaction: discord.Interaction):
-        # 所有人輸入完畢後，把舊的輸入按鈕拿掉
-        if hasattr(self, 'submit_msg'):
-            try:
-                await self.submit_msg.edit(content="性癖收集完畢", view=None)
-            except Exception as e:
-                print(f"清除按鈕時發生錯誤: {e}")
         word_to_players = {}
         for player, word in self.words_pool.items():
             w_cleaned = word.lower()
@@ -170,9 +163,6 @@ class GameSession:
 
             await view.wait()
 
-            # 【新增這行】投票時間到，把下拉選單拿掉
-            await msg.edit(content="本輪投票已結束", view=None)
-            
             # ---------------- 3. 投票結算 ----------------
             if not view.votes:
                 await self.channel.send(
@@ -317,9 +307,6 @@ class GameSession:
                     )
                     await secret_view.wait()
 
-                    # 【新增這行】時間到或選擇完畢後，把按鈕拿掉，防止往上滑誤觸
-                    await msg.edit(content="狼人行動階段已結束", view=None)
-
                     if secret_view.target:
                         killed_target = secret_view.target
                         self.eliminated.add(killed_target)
@@ -361,7 +348,7 @@ class WordSubmitModal(discord.ui.Modal, title="你的性癖是?"):
     word_input = discord.ui.TextInput(
         label="請輸入一個性癖",
         min_length=1,
-        max_length=20,
+        max_length=200,
     )
 
     def __init__(self, game: GameSession):
@@ -388,7 +375,7 @@ class ReSubmitModal(discord.ui.Modal, title="你的性癖重複了"):
     word_input = discord.ui.TextInput(
         label="請重新輸入一個性癖",
         min_length=1,
-        max_length=20,
+        max_length=200,
     )
 
     def __init__(self, game: GameSession):
@@ -547,10 +534,7 @@ async def begin(interaction: discord.Interaction):
 
             await interaction.response.send_modal(WordSubmitModal(self.game))
 
-    # 原本是： await interaction.channel.send(view=SubmitButtonView(game))
-    # 【改成這樣】：把發出去的按鈕訊息記錄在 game 裡面
-    msg = await interaction.channel.send("點擊下方按鈕輸入你的性癖：", view=SubmitButtonView(game))
-    game.submit_msg = msg # 記錄下來
+    await interaction.channel.send(view=SubmitButtonView(game))
 
 
 @client.tree.command(name="cancel_game", description="強制結束目前的遊戲")
@@ -602,30 +586,12 @@ async def vote_cmd(interaction: discord.Interaction):
     game.vote_event.set()
     await interaction.followup.send("討論結束，開始投票", ephemeral=True)
 
-# --- 啟動機器人與 Web 伺服器 ---
-async def handle(request):
-    return web.Response(text="Bot is running!")
-
-app = web.Application()
-app.router.add_get("/", handle)
-
-async def start_web_server():
-    runner = web.AppRunner(app)
-    await runner.setup()
-    port = int(os.getenv("PORT", 10000))
-    site = web.TCPSite(runner, "0.0.0.0", port)
-    await site.start()
-    print(f"Web server started on port {port}")
-
-async def main():
+# --- 啟動機器人 ---
+if __name__ == "__main__":
+    # 從環境變數讀取 Token，避免明碼寫在程式中
     TOKEN = os.getenv("DISCORD_TOKEN")
+    
     if not TOKEN:
         print("錯誤：找不到 DISCORD_TOKEN，請檢查環境變數設定。")
-        return
-    
-    # 同時啟動網頁伺服器與 Discord 機器人
-    await start_web_server()
-    await client.start(TOKEN)
-
-if __name__ == "__main__":
-    asyncio.run(main())
+    else:
+        client.run(TOKEN)
