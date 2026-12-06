@@ -1,1 +1,1 @@
-worker: wolfbot260903github.py
+worker: wolfbot261206github.py
